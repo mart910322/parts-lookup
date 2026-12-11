@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parts Lookup – 零件查詢（原型 v0.1）</title>
+<link rel="stylesheet" href="css/style.css">
+<script>
+  // 深淺色：預設深色；使用者按過切換就記住（存在這台電腦的瀏覽器裡）。放在 <head> 是為了打開時不會先閃一下白底
+  (function () {
+    let t = 'dark';
+    try { t = localStorage.getItem('pl-theme') || 'dark'; } catch (e) { /* 有些環境不准存，就用預設 */ }
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+</head>
+<body>
+<!--
+  網頁的「骨架」：只放版面，不放資料。
+  這個網頁本身是「空殼」，不含任何零件資料或價格，可以放上 GitHub。
+  資料檔由使用者從 SharePoint 下載後，在網頁上按「選擇資料」選進來（只在自己電腦的瀏覽器裡讀，不上傳）。
+  載入順序：
+    1. data/parts_data.js   本機開發用的資料（scripts/pack_webapp_data.py 產生，含價格，不進 git）。
+                            發佈到 GitHub 的版本會拿掉這一行（scripts/build_public_shell.py）。
+    2. js/data-source.js     「從哪裡拿資料」——選檔、記住上次的資料都在這個檔
+    3. js/xlsx-export.js     匯出 Excel 的工具
+    4. js/app.js             畫面邏輯：篩選、表格、細節側欄
+-->
+<header>
+  <div>
+    <h1>Parts Lookup – 零件查詢</h1>
+    <div class="sub">台北 MM · 來源：Service Manual ＋ L1 報價單 ＋ CM LLT 表 ＋ Order List · 原型 v0.1</div>
+  </div>
+  <div class="status">
+    <button class="themebtn" id="btnTheme" title="切換深色／淺色"></button>
+    <div id="dataStatus"></div>
+  </div>
+</header>
+
+<div class="banner bad" id="loadError"></div>
+
+<!-- 還沒有資料時顯示：請使用者選資料檔 -->
+<div id="dataGate" class="panel">
+  <h2>請選擇資料檔</h2>
+  <p>這個網頁本身不含任何零件資料。請先從公司 SharePoint 下載最新的資料檔（例如 <code>Dec_parts_data.js</code>），再在這裡選它。</p>
+  <div id="gateDrop" class="gatedrop">
+    <button id="gateBtn">選擇資料檔…</button>
+    <div class="small">或把檔案直接拖進這個框</div>
+  </div>
+  <input type="file" id="gateFile" accept=".js,.json" style="display:none">
+  <div id="gateBusy" class="small" style="display:none">讀取中…（檔案約 3 MB，幾秒鐘）</div>
+  <div id="gateMsg" class="banner bad" style="display:none"></div>
+  <ul class="small">
+    <li>資料<b>只在你這台電腦的瀏覽器裡讀取</b>，不會上傳到任何地方（這個網頁沒有伺服器可以收資料）。</li>
+    <li>選過一次後會記在這個瀏覽器裡，下次打開會自動載入，不用再選。換電腦或換瀏覽器要再選一次。</li>
+    <li>資料有更新時，右上角按「換資料」選新檔；按「清除」可刪掉存在瀏覽器裡的資料。</li>
+  </ul>
+</div>
+
+<main id="app" style="display:none">
+<div class="panel">
+  <div class="filters">
+    <div><label>CM</label><select id="fCm"></select></div>
+    <div><label>品牌 Brand</label><select id="fBrand"></select></div>
+    <div><label>產品 Project Code</label><select id="fProj"></select></div>
+    <div><label>料別 Category</label><select id="fCat"></select></div>
+    <div><label>範圍 Scope</label>
+      <select id="fScope">
+        <option value="">全部（L1 ＋ 電子料）</option>
+        <option value="L1">只看 L1（Service Team 買的層級）</option>
+        <option value="電子料">只看電子料（L1 以下）</option>
+      </select></div>
+    <div><label>關鍵字：CM 料號／MPN／描述／製造商（空白分隔＝同時符合）</label>
+      <input type="text" id="fKw" placeholder="例：STM32F401、BAT54、ICSTM32、Main board、ISSI"></div>
+  </div>
+  <div class="row2">
+    <label class="chk order" title="依 Order List：只列出「用在至少一個有未出貨訂單的產品」的料。這只是篩選，資料沒有刪掉；取消勾選就看得到全部。">
+      <input type="checkbox" id="fOrder" checked> 只看有未出貨訂單的產品（Order List 篩選）</label>
+    <label class="chk"><input type="checkbox" id="fKey"> 只看關鍵料（IC／電晶體／MOSFET／二極體）</label>
+    <label class="chk"><input type="checkbox" id="fConf"> 只看有 ⚠ 衝突</label>
+    <label class="chk"><input type="checkbox" id="fShared"> 只看跨產品共用料（≥ 2 個產品）</label>
+    <span style="flex:1"></span>
+    <button class="sec" id="btnReset">清除條件</button>
+    <button id="btnXlsx">匯出 Excel（目前結果）</button>
+  </div>
+</div>
+
+<div class="kpis" id="kpis"></div>
+
+<div class="tabs">
+  <div class="tab on" data-t="parts">零件 Parts<span class="n" id="nParts"></span></div>
+  <div class="tab" data-t="prods">產品 Products<span class="n" id="nProds"></span></div>
+  <div class="tab" data-t="confs">⚠ 衝突 Conflicts<span class="n" id="nConfs"></span></div>
+  <div class="tab" data-t="help">說明</div>
+</div>
+
+<div id="viewParts">
+  <div class="toolbar" id="partsBanner" style="display:none"></div>
+  <div class="tblwrap"><table><thead id="thParts"></thead><tbody id="tbParts" class="click"></tbody></table></div>
+  <div class="pager" id="pager"></div>
+</div>
+
+<div id="viewProds" style="display:none">
+  <div class="toolbar">
+    <label class="chk"><input type="checkbox" id="fHasSm"> 只看有 Service Manual 的產品</label>
+    <span class="small">點一列 → 看這個產品的零件</span>
+  </div>
+  <div class="tblwrap"><table><thead id="thProds"></thead><tbody id="tbProds" class="click"></tbody></table></div>
+</div>
+
+<div id="viewConfs" style="display:none">
+  <div class="toolbar">
+    <label class="chk">種類 <select id="fConfType"></select></label>
+    <span class="small">衝突＝兩份文件寫的不一樣。系統只列出差異和來源，不判斷哪邊對。點一列 → 看該料號細節</span>
+  </div>
+  <div class="tblwrap"><table><thead id="thConfs"></thead><tbody id="tbConfs" class="click"></tbody></table></div>
+</div>
+
+<div id="viewHelp" style="display:none" class="tblwrap"><div class="legend" style="padding:16px 20px" id="helpBody"></div></div>
+</main>
+
+<div class="mask" id="mask"></div>
+<div class="drawer" id="drawer">
+  <div class="hd"><b id="dTitle"></b><button class="sec" id="dClose" style="background:transparent;color:#fff;border-color:#fff">關閉</button></div>
+  <div class="bd" id="dBody"></div>
+</div>
+
+<script src="js/data-source.js"></script>
+<script src="js/xlsx-export.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
