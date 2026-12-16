@@ -30,7 +30,7 @@ button{background:var(--accent);color:#fff;border:0;border-radius:5px;padding:7p
 button.sec{background:var(--card);color:var(--accent);border:1px solid var(--accent)}
 [data-theme=dark] button:not(.sec):not(:disabled):not(.themebtn){color:#0d1117;font-weight:600}
 button:disabled{background:var(--disabled);color:var(--mut);border-color:var(--disabled);cursor:not-allowed}
-.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:14px}
+.kpis{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;margin-bottom:14px}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;border-left:4px solid var(--accent)}
 .kpi .v{font-size:22px;font-weight:700}.kpi .l{font-size:11.5px;color:var(--mut)}
 .kpi.ok{border-left-color:var(--ok)}.kpi.bad{border-left-color:var(--bad)}.kpi.warn{border-left-color:var(--warn)}.kpi.info{border-left-color:var(--info)}.kpi.gry{border-left-color:var(--gry)}
@@ -92,3 +92,11 @@ tr.dim td{color:var(--dim)}
 .gatedrop{border:2px dashed var(--inputline);border-radius:8px;padding:26px;text-align:center;margin:14px 0}
 .gatedrop.over{border-color:var(--accent);background:var(--infobg)}
 .gatedrop button{font-size:14px;padding:9px 20px;margin-bottom:6px}
+
+/* ECN 方塊（細節側欄）：用 warn 色系，和衝突的紅色區分 */
+.ebox{border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:6px;padding:10px 12px;margin-bottom:10px;background:var(--card)}
+.ebox .t{font-weight:700;color:var(--warn);margin-bottom:6px}
+.ebox table td,.ebox table th{padding:3px 8px 3px 0}
+.ebox tr.hl td{background:var(--warnbg)}
+.ebox .hint{margin-top:6px;color:var(--hinttxt);background:var(--warnbg);padding:5px 8px;border-radius:4px;font-size:12px}
+.gapinput{width:52px;padding:3px 5px;border:1px solid var(--inputline);border-radius:4px;background:var(--input);color:var(--txt);font-size:12.5px}
