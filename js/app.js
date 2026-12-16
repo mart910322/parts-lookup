@@ -1,5 +1,5 @@
 /*
- * 畫面邏輯：篩選、四個分頁（零件／產品／衝突／說明）、細節側欄、匯出 Excel。
+ * 畫面邏輯：篩選、五個分頁（零件／產品／衝突／ECN／說明）、細節側欄、匯出 Excel。
  * 資料從 PartsDataSource.load() 拿（見 data-source.js），這裡不管資料從哪來。
  *
  * 閱讀順序建議：
@@ -24,7 +24,10 @@
   let PROD = {};         // project code → 產品
   let CONF = {};         // conflict_id → 衝突
   let BY_MPN = {};       // mpn_key → [零件]（跨 CM 對照用）
-  let curParts = [], curProds = [], curConfs = [];
+  let ECNC = {};         // ECN 變更 id → 變更（一列＝一筆料號變更）
+  let BY_ECN = {};       // ECN 編號 → [變更]（同一份 ECN 的全部 WAS/IS 列）
+  let PART_BY_ID = {};   // 零件 id → 零件
+  let curParts = [], curProds = [], curConfs = [], curEcn = [];
   let page = 1;
   const PAGE_SIZE = 100;
   let sortKey = 'demand', sortDir = -1;   // 預設：未出貨需求大的排前面（Order List 決定優先順序）
@@ -55,7 +58,15 @@
   function prepare() {
     D.products.forEach(p => { PROD[p.code] = p; });
     D.conflicts.forEach(c => { CONF[c.conflict_id] = c; });
+    D.ecn = D.ecn || [];   // 舊資料檔沒有 ECN → 當成空的
+    D.ecn.forEach(c => {
+      ECNC[c.id] = c; (BY_ECN[c.ecn] = BY_ECN[c.ecn] || []).push(c);
+      c._kw = [c.ecn, c.pn, c.desc, c.reason, c.file, ...c.products.map(x => x.code)].join(' ').toUpperCase();
+    });
     D.parts.forEach(p => {
+      PART_BY_ID[p.id] = p;
+      p.ecn_ids = p.ecn_ids || [];
+      p._ecns = uniq(p.ecn_ids.map(id => (ECNC[id] || {}).ecn));   // 這顆料被哪幾份 ECN 動過（只算同產品）
       // 這顆料用在的產品裡，有幾個有未出貨訂單、需求合計多少
       p._active = p.uses.filter(u => (PROD[u.project] || {}).has_unshipped);
       p._demand = p._active.reduce((a, u) => a + (PROD[u.project].unshipped_qty || 0), 0);
@@ -140,6 +151,7 @@
       cm: $('fCm').value, brand: $('fBrand').value, proj: $('fProj').value, cat: $('fCat').value,
       scope: $('fScope').value, kw: $('fKw').value.trim().toUpperCase().split(/\s+/).filter(Boolean),
       order: $('fOrder').checked, key: $('fKey').checked, conf: $('fConf').checked, shared: $('fShared').checked,
+      ecn: $('fEcn').checked, gap: $('fGap').checked,
     };
   }
 
@@ -159,6 +171,8 @@
       if (f.order && !f.proj && p._active.length === 0) return false;
       if (f.key && !p.is_key) return false;
       if (f.conf && p.conflict_ids.length === 0) return false;
+      if (f.ecn && p._ecns.length === 0) return false;
+      if (f.gap && !gapOf(p)) return false;
       if (f.shared && p.uses.length < 2) return false;
       if (f.kw.length && !f.kw.every(k => p._kw.includes(k))) return false;
       return true;
@@ -173,7 +187,7 @@
     mpn: p => p.mpn, maker: p => p.manufacturer, level: p => p.levels, used: p => p.uses.length,
     demand: p => p._demand, qty: p => qtyFor(p), price: p => priceFor(p),
     llt: p => (p.llt && typeof p.llt.weeks === 'number' ? p.llt.weeks : null), life: p => p._life.rank,
-    conf: p => p.conflict_ids.length,
+    conf: p => p.conflict_ids.length * 100 + p._ecns.length,
   };
 
   function sortParts() {
@@ -239,11 +253,12 @@
   }
 
   function refresh() {
-    filterParts(); filterProducts(); filterConflicts();
+    filterParts(); filterProducts(); filterConflicts(); filterEcn();
     $('nParts').textContent = curParts.length.toLocaleString();
     $('nProds').textContent = curProds.length.toLocaleString();
     $('nConfs').textContent = curConfs.length.toLocaleString();
-    renderKpis(); renderPartsBanner(); renderPartsHead(); renderParts(); renderProducts(); renderConflicts();
+    $('nEcn').textContent = curEcn.length.toLocaleString();
+    renderKpis(); renderPartsBanner(); renderPartsHead(); renderParts(); renderProducts(); renderConflicts(); renderEcn();
   }
 
   // =====================================================================
@@ -255,6 +270,7 @@
       [ps.length, '零件（CM 料號）', ''],
       [ps.filter(p => p.is_key).length, '關鍵料', 'info'],
       [ps.filter(p => p.conflict_ids.length).length, '有 ⚠ 衝突的料', 'bad'],
+      [ps.filter(p => p._ecns.length).length, 'ECN 改過的料', 'warn'],
       [ps.filter(p => p.uses.length >= 2).length, '跨產品共用料', 'ok'],
       [new Set(ps.flatMap(p => p._projects)).size, '涉及產品數', 'gry'],
       [ps.filter(p => p.is_key && p._life.cls === 'b-bad').length, '關鍵料 EOL／NRND', 'bad'],
@@ -286,7 +302,7 @@
   const PART_COLS = [
     ['cm', 'CM'], ['cm_pn', 'CM 料號'], ['desc', '品名／描述'], ['category', '料別'], ['mpn', 'MPN（信心）'],
     ['maker', '製造商'], ['level', '層級'], ['used', '用在產品'], ["demand", "使用產品未出貨台數"], ['qty', '用量'],
-    ['price', 'L1 單價 USD'], ['llt', 'LLT 交期'], ['life', 'EOL／NRND'], ['conf', '衝突'],
+    ['price', 'L1 單價 USD'], ['llt', 'LLT 交期'], ['life', 'EOL／NRND'], ['conf', '衝突／ECN'],
   ];
 
   function renderPartsHead() {
@@ -301,6 +317,23 @@
   }
 
   function confBadge(level) { return { '高': 'b-ok', '中': 'b-info', '低': 'b-warn', '無': 'b-bad' }[level] || 'b-gry'; }
+
+  // 交期差距：網路（DigiKey 原廠標準交期）和 CM LLT 表差幾週以上就標出來。
+  // 門檻預設 4 週（同 BoM Health Check），使用者可在篩選區改，記在這台電腦的瀏覽器。
+  const GAP_DEFAULT = 4;
+  function gapWeeks() {
+    const v = parseFloat($('fGapWeeks').value);
+    return isFinite(v) && v > 0 ? v : GAP_DEFAULT;
+  }
+  function gapOf(p) {
+    const w = p.mpn_key ? D.lifecycle[p.mpn_key] : null;
+    const a = p.llt ? p.llt.weeks : null, b = w ? parseFloat(w.web_lead_time_weeks) : NaN;
+    if (typeof a !== 'number' || !isFinite(b)) return null;
+    const d = b - a;
+    if (Math.abs(d) < gapWeeks()) return null;
+    return { diff: d, llt: a, web: b,
+      text: (d > 0 ? '網路交期較長' : '網路交期較短') + `（網路 ${b} 週 vs LLT ${a} 週，差 ${Math.abs(d)} 週）` };
+  }
 
   function lltText(llt) {
     if (!llt) return '';
@@ -340,9 +373,9 @@
         <td class="num">${p._demand ? fmt(p._demand) : '<span class="small">無訂單</span>'}</td>
         <td class="num">${q === null || q === undefined ? (p.uses.length > 1 ? '<span class="small">見細節</span>' : '') : fmt(q)}</td>
         <td class="num">${priceTxt}</td>
-        <td>${lltText(p.llt)}</td>
+        <td>${lltText(p.llt)}${(g => g ? ` <span class="badge b-warn" title="${esc(g.text)}">差 ${Math.abs(g.diff)} 週</span>` : '')(gapOf(p))}</td>
         <td><span class="badge ${p._life.cls}" title="${esc(p._life.tip)}">${esc(p._life.text)}</span></td>
-        <td>${p.conflict_ids.length ? `<span class="badge b-bad conf" title="點開看細節">⚠ 衝突${p.conflict_ids.length > 1 ? ' ×' + p.conflict_ids.length : ''}</span>` : ''}</td>
+        <td>${p.conflict_ids.length ? `<span class="badge b-bad conf" title="點開看細節">⚠ 衝突${p.conflict_ids.length > 1 ? ' ×' + p.conflict_ids.length : ''}</span>` : ''}${ecnBadge(p)}</td>
       </tr>`;
     }).join('') : `<tr><td colspan="${PART_COLS.length}" class="empty">沒有符合條件的料${$('fOrder').checked ? '。（目前只看有未出貨訂單的產品，可以取消勾選「Order List 篩選」再找一次）' : ''}</td></tr>`;
     $('pager').innerHTML = `共 ${n.toLocaleString()} 筆 · 第 ${page}/${pages} 頁 <button class="sec" id="pv">‹ 上一頁</button><button class="sec" id="nx">下一頁 ›</button>`;
@@ -386,6 +419,78 @@
     b.textContent = msg;
     $('viewProds').prepend(b);
     setTimeout(() => b.remove(), 4000);
+  }
+
+  // =====================================================================
+  // ECN（步驟 8）：SM 料旁的標記、ECN 分頁
+  // =====================================================================
+  function ecnBadge(p) {
+    if (!p._ecns.length) return '';
+    if (p.ecn_missing && p.ecn_missing.length) return ` <span class="badge b-bad" title="ECN 新增／改為的料，在這個產品的 SM 裡找不到：${esc(p.ecn_missing.join('、'))}。SM 可能還沒更新">⚠ SM 缺 ECN 新料 ×${p.ecn_missing.length}</span>`;
+    if (p.ecn_rev) return ` <span class="badge b-bad" title="${esc(p.ecn_rev)}。SM 上這塊板的版本比 ECN 舊，SM 可能還沒更新">⚠ SM 版本較舊（${esc(p.ecn_rev.replace(/^版本：/, '').replace(/（.*$/, ''))}）</span>`;
+    const first = ECNC[p.ecn_ids[0]] || {};
+    return ` <span class="badge b-warn" title="ECN 改過這顆料（SM 可能還沒更新）。點開看 WAS/IS">⚠ ECN 已變更（${esc(first.ecn)}${first.date ? ', ' + esc(first.date) : ''}）${p._ecns.length > 1 ? ' 等 ' + p._ecns.length + ' 份' : ''}</span>`;
+  }
+  const ECN_SEC = { WAS: '原本 WAS', IS: '改為 IS', IS_OR: '改為 IS（或）', DELETE: '刪除 DELETE', REMOVE: '刪除 REMOVE', ADD: '新增 ADD', ADD_OR: '新增（或）', CHANGE: '變更' };
+  const secText = s => ECN_SEC[s] || (s ? s.replace('_OR', '（或）') : '（未標）');
+  const secCls = s => /^(DELETE|REMOVE|WAS)/.test(s) ? 'b-bad' : /^(ADD|IS)/.test(s) ? 'b-ok' : 'b-gry';
+  function prodTags(c) {
+    return c.products.map(x => `<span class="mono">${esc(x.code)}</span>${x.has_sm ? '' : ' <span class="badge b-gry" title="不是錯誤：這個型號的 SM 還沒放進系統，放進來後重跑就會自動比對">此型號尚無 SM</span>'}`).join('、') || '<span class="small">（ECN 沒寫型號代碼）</span>';
+  }
+  function linkCell(c) {
+    if (!c.links.length) return '<span class="small">沒對到</span>';
+    const same = c.links.filter(l => l.same_project), other = c.links.length - same.length;
+    return (same.length ? `<span class="badge b-warn">同產品 ${same.length}</span> ` : '') +
+      (other ? `<span class="small" title="其他產品也有這顆料，但不在這份 ECN 的影響型號裡，所以不標 ⚠">其他產品 ${other}</span>` : '');
+  }
+  function filterEcn() {
+    const kw = $('fEcnKw').value.trim().toUpperCase().split(/\s+/).filter(Boolean);
+    const onlyLinked = $('fEcnLinked').checked, proj = $('fProj').value;
+    curEcn = D.ecn.filter(c => {
+      if (proj && !c.products.some(x => x.code === proj)) return false;
+      if (onlyLinked && !c.links.length) return false;
+      if (kw.length && !kw.every(k => c._kw.includes(k))) return false;
+      return true;
+    }).sort((a, b) => (b.date || '').localeCompare(a.date || '') || a.ecn.localeCompare(b.ecn) || a.id.localeCompare(b.id));
+  }
+  const ECN_MAX = 500;
+  function renderEcn() {
+    const cols = ['ECN', '日期', '影響型號', '類型', '數量', '料號', '描述', '對到系統裡的料', '變更原因', '來源 PDF'];
+    $('thEcn').innerHTML = '<tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr>';
+    const rows = curEcn.slice(0, ECN_MAX);
+    $('tbEcn').innerHTML = rows.length ? rows.map((c, i) => `<tr data-i="${i}">
+      <td class="mono"><b>${esc(c.ecn)}</b></td><td style="white-space:nowrap">${esc(c.date)}</td><td>${prodTags(c)}</td>
+      <td><span class="badge ${secCls(c.section)}">${esc(secText(c.section))}</span></td><td class="num">${esc(c.qty)}</td>
+      <td class="mono">${esc(c.pn)}</td><td class="small">${esc(c.desc)}</td>
+      <td>${linkCell(c)}</td><td class="small">${esc((c.reason || '').slice(0, 120))}</td><td class="small">${esc(c.file)}</td></tr>`).join('')
+      : `<tr><td colspan="${cols.length}" class="empty">沒有符合條件的 ECN 變更${D.ecn.length ? '' : '（這份資料檔沒有 ECN 資料）'}</td></tr>`;
+    $('ecnNote').textContent = curEcn.length > ECN_MAX ? `共 ${curEcn.length} 筆，畫面只顯示前 ${ECN_MAX} 筆；請加關鍵字縮小範圍，或匯出 Excel 看全部。` : '';
+    document.querySelectorAll('#tbEcn tr[data-i]').forEach(tr => tr.onclick = () => showEcn(rows[+tr.dataset.i]));
+  }
+  // 一份 ECN 的全部變更列（WAS/IS 一起看才看得懂）
+  function ecnBox(ecn, highlight) {
+    const rows = BY_ECN[ecn] || [], c0 = rows[0] || {};
+    return `<div class="ebox"><div class="t">⚠ ECN ${esc(ecn)} <span class="small">${esc(c0.date)} · ${esc(c0.file)}</span></div>
+      <div class="small" style="margin-bottom:4px">影響型號：${c0.products ? prodTags(c0) : ''}</div>
+      <table><thead><tr><th>類型</th><th>數量</th><th>料號</th><th>描述</th></tr></thead><tbody>
+      ${rows.map(c => `<tr class="${highlight.has(c.id) ? 'hl' : ''}"><td><span class="badge ${secCls(c.section)}">${esc(secText(c.section))}</span></td><td>${esc(c.qty)}</td>
+        <td class="mono">${esc(c.pn)}</td><td class="small">${esc(c.desc)}</td></tr>`).join('')}</tbody></table>
+      ${c0.reason ? `<div class="hint">變更原因：${esc(c0.reason)}</div>` : ''}
+      <div class="hint">SM 的資料沒有被改動。請對照 SM 日期（${'${sm}'}）判斷 SM 是否已更新；用詞像「替代料」不一定只是加料，請看 WAS/IS 全文。</div></div>`;
+  }
+  function showEcn(c) {
+    const linked = c.links.map(l => ({ l, p: PART_BY_ID[l.part_id] })).filter(x => x.p);
+    $('dTitle').textContent = 'ECN ' + c.ecn;
+    $('dBody').innerHTML = ecnBox(c.ecn, new Set([c.id])).replace('${sm}', 'SM 檔名見下方各產品') +
+      `<h2>這一列對到系統裡的料：${linked.length ? linked.length + ' 筆' : '沒有'}</h2>` +
+      (linked.length ? `<div class="tblwrap" style="max-height:none;border-radius:6px"><table class="click"><thead><tr><th>Project</th><th>同產品？</th><th>CM</th><th>CM 料號</th><th>描述</th><th>怎麼對到的</th><th>SM 檔</th></tr></thead>
+        <tbody class="click">${linked.map((x, i) => { const u = x.p.uses.find(u => u.project === x.l.project) || {}; const pr = PROD[x.l.project] || {};
+          return `<tr data-k="${i}"><td class="mono"><b>${esc(x.l.project)}</b></td><td>${x.l.same_project ? '<span class="badge b-warn">是，已標 ⚠</span>' : '<span class="small">否（不標）</span>'}</td>
+          <td>${esc(x.p.cm)}</td><td class="mono">${esc(x.p.cm_pn)}</td><td class="small">${esc((x.p.description || '').slice(0, 80))}</td><td class="small">${esc(x.l.match)}</td>
+          <td class="small">${esc(u.sm_file || pr.sm_file || '')}${pr.sm_date ? '（' + esc(pr.sm_date) + '）' : ''}</td></tr>`; }).join('')}</tbody></table></div>` :
+        '<div class="small">可能是：這個型號的 SM 還沒放進系統、料號寫法不同、或這列不是料號（例如 PCB 檔名、韌體檔）。</div>');
+    document.querySelectorAll('#dBody tr[data-k]').forEach(tr => tr.onclick = () => showPart(linked[+tr.dataset.k].p));
+    $('drawer').classList.add('open'); $('mask').classList.add('on'); $('dBody').scrollTop = 0;
   }
 
   // =====================================================================
@@ -436,7 +541,7 @@
         (w && w.evidence_url ? `<div class="small">依據：<a href="${esc(w.evidence_url)}" target="_blank" rel="noopener">${esc(w.source_name || '來源')}</a>${w.lookup_confidence ? '（對應信心：' + esc(w.lookup_confidence) + '）' : ''}${w.manufacturer_found ? '｜查到的原廠：' + esc(w.manufacturer_found) : ''}</div>` : '') +
         (w && w.priority_rank ? `<div class="small">網路查詢排序：第 ${w.priority_rank} 順位（依使用產品的未出貨台數）</div>` : '')],
       ['網路交期（DigiKey 原廠標準交期）', w && w.web_lead_time_weeks != null && w.web_lead_time_weeks !== '' ? `${esc(w.web_lead_time_weeks)} 週` +
-        (w.lead_time_gap_flag ? ` <span class="badge b-warn">${esc(w.lead_time_gap_flag)}</span>` : '') + ' <span class="small">不是 CM 實際下單交期</span>' : '–'],
+        (gapOf(p) ? ` <span class="badge b-warn">${esc(gapOf(p).text)}</span>` : '') + ' <span class="small">不是 CM 實際下單交期</span>' : '–'],
       ['Running Change 郵件', '<button disabled title="第一版之後才做">搜尋相關郵件（尚未開放）</button>'],
     ];
     const others = p.mpn_key ? (BY_MPN[p.mpn_key] || []).filter(x => x !== p) : [];
@@ -465,6 +570,8 @@
     $('dBody').innerHTML = `
       <div class="kv">${kv.map(([k, v]) => `<div>${k}</div><div>${v || '–'}</div>`).join('')}</div>
       ${confs.length ? `<h2>⚠ 衝突（${confs.length}）</h2>` + confs.map(conflictBox).join('') : ''}
+      ${p._ecns.length ? `<h2>⚠ ECN 已變更（${p._ecns.length} 份）</h2>` + p._ecns.map(e => ecnBox(e, new Set(p.ecn_ids)).replace('${sm}',
+        esc(uniq(p.uses.map(u => (PROD[u.project] || {}).sm_date ? u.project + ' SM ' + PROD[u.project].sm_date : '')).join('、') || '無'))).join('') : ''}
       <h2>Where-used：用在 ${p.uses.length} 個產品</h2>
       <div class="small" style="margin-bottom:6px">灰色＝該產品目前沒有未出貨訂單（仍列出，只是排在後面）。原始檔連結：之後接 SharePoint 時補上，現在先顯示檔名。</div>
       <div class="tblwrap" style="max-height:none;border-radius:6px"><table>
@@ -494,7 +601,7 @@
       ['CM', f.cm || '全部'], ['品牌', f.brand || '全部'], ['產品', f.proj || '全部'], ['料別', f.cat || '全部'],
       ['範圍', f.scope || '全部'], ['關鍵字', f.kw.join(' ')],
       ['只看有未出貨訂單的產品（Order List 篩選）', f.order ? '是' : '否'], ['只看關鍵料', f.key ? '是' : '否'],
-      ['只看有衝突', f.conf ? '是' : '否'], ['只看共用料', f.shared ? '是' : '否'],
+      ['只看有衝突', f.conf ? '是' : '否'], ['只看 ECN 改過的料', f.ecn ? '是' : '否'], ['交期差距門檻（週）', gapWeeks()], ['只看交期差距大的料', f.gap ? '是' : '否'], ['只看共用料', f.shared ? '是' : '否'],
       ['說明', 'EOL／NRND「未查詢」＝還沒輪到上網查；「查無資料」＝公開網站找不到；兩者都不代表沒有風險。衝突只列出差異和來源，不判斷哪邊正確。'],
     ];
     return { name: '篩選條件', columns: ['項目', '內容'], rows };
@@ -514,6 +621,10 @@
         rows: curProds.map(p => [p.code, p.name, p.brand, p.cm, p.cm_status, p.manual_status, p.unshipped_qty, p.po_count_12m, p.last_po_date, p.sm_file, p.sm_date,
           p.sm_source_code !== p.code ? p.sm_source_code : '', p.quote_file, p.quote_date, p.l1_count, p.key_part_count, p.ebom_status, p.conflict_count, p.parse_notes]),
       }];
+    } else if (currentTab === 'ecn') {
+      sheets = [{ name: 'ECN 變更', columns: ['ECN', '日期', '影響型號', '尚無 SM 的型號', '類型', '數量', '料號', '描述', '同產品對到的料', '其他產品對到的料', '變更原因', '來源 PDF'],
+        rows: curEcn.map(c => [c.ecn, c.date, c.products.map(x => x.code).join(' '), c.products.filter(x => !x.has_sm).map(x => x.code).join(' '), secText(c.section), c.qty, c.pn, c.desc,
+          c.links.filter(l => l.same_project).map(l => l.project + ':' + l.part_id).join(' '), c.links.filter(l => !l.same_project).map(l => l.project + ':' + l.part_id).join(' '), c.reason, c.file]) }];
     } else if (currentTab === 'confs') {
       sheets = [{ name: '衝突', columns: CONF_COLS, rows: curConfs.map(confRow) }];
     } else {
@@ -525,10 +636,10 @@
       sheets = [
         {
           name: '零件', columns: ['CM', 'CM 料號', '品名', '描述', '料別', '關鍵料', 'MPN', 'MPN 信心', '製造商', '層級', '用在幾個產品', '用在產品',
-            '未出貨需求合計', '用量' + (proj ? '（' + proj + '）' : ''), 'L1 單價 USD' + (proj ? '（' + proj + '）' : '（最低）'), 'LLT 交期(週)', 'LLT 備註', 'LLT EOL', 'EOL／NRND', '衝突'],
+            '未出貨需求合計', '用量' + (proj ? '（' + proj + '）' : ''), 'L1 單價 USD' + (proj ? '（' + proj + '）' : '（最低）'), 'LLT 交期(週)', 'LLT 備註', 'LLT EOL', '網路交期(週)', '交期差距', 'EOL／NRND', '衝突', 'ECN 已變更'],
           rows: curParts.map(p => [p.cm, p.cm_pn, p.name, p.description, p.category, p.is_key ? 'Y' : '', p.mpn, p.mpn_confidence, p.manufacturer, p.levels,
-            p.uses.length, p._projects.join(' '), p._demand, qtyFor(p), priceFor(p), ...llt(p), p.is_key ? p._life.text : '',
-            p.conflict_ids.length ? '⚠ 衝突 ×' + p.conflict_ids.length : '']),
+            p.uses.length, p._projects.join(' '), p._demand, qtyFor(p), priceFor(p), ...llt(p), (w => w && w.web_lead_time_weeks !== '' && w.web_lead_time_weeks != null ? w.web_lead_time_weeks : '')(p.mpn_key ? D.lifecycle[p.mpn_key] : null), (gapOf(p) || {}).text || '', p.is_key ? p._life.text : '',
+            p.conflict_ids.length ? '⚠ 衝突 ×' + p.conflict_ids.length : '', p._ecns.join(' ')]),
         },
         {
           name: 'Where-used', columns: ['CM', 'CM 料號', '品名', 'MPN', 'Project', '產品名', '品牌', '層級', '用量', '單位', 'L1 單價 USD', '掛在哪個 L1 料', '未出貨台數', 'SM 檔', 'SM 頁', '報價單'],
@@ -542,7 +653,7 @@
       ];
     }
     sheets.push(conditionSheet());
-    XlsxExport.download(`parts_lookup_${currentTab === 'prods' ? 'products' : currentTab === 'confs' ? 'conflicts' : 'parts'}_${today}.xlsx`, sheets);
+    XlsxExport.download(`parts_lookup_${currentTab === 'prods' ? 'products' : currentTab === 'confs' ? 'conflicts' : currentTab === 'ecn' ? 'ecn' : 'parts'}_${today}.xlsx`, sheets);
   }
 
   // =====================================================================
@@ -568,6 +679,14 @@
       「LLT 交期」是 CM 的 LLT 表寫的（目前只有部分 CM 有 LLT 表）。
       <h3>⚠ 衝突</h3>
       兩份文件寫的不一樣（SM vs 報價單、SM vs LLT 表…）。系統列出兩邊的值、來源檔和日期，附一句提示，<b>不判斷哪邊正確</b>。
+      <h3>⚠ ECN 已變更</h3>
+      ECN（工程變更通知）改過、而且就是改在這個產品上的料，會標 <span class="badge b-warn">⚠ ECN 已變更（ECN 編號, 日期）</span>。點開看同一份 ECN 的完整 WAS/IS（原本／改為、刪除／新增），被對到的那列會反白。
+      <b>SM 的資料不會被改</b>：請對照 SM 日期自己判斷 SM 是否已更新。「替代料」等用詞不一定只是加料，請看全文。<br>
+      <span class="badge b-bad">⚠ SM 版本較舊</span>＝ECN 已把某塊 PCB 改成新版（例 RevH），但 SM 裡同一塊板還寫舊版（例 RevG）。只有 SM 描述裡有寫 Rev 的才比得到。
+      <span class="badge b-bad">⚠ SM 缺 ECN 新料</span>＝ECN 新增／改為的料，在該產品 SM 裡找不到（掛在 ECN 提到的那塊板上；完整清單見 staging/ecn_missing.csv）。
+      機構／製程類 ECN、只改數值沒寫料號的列不收錄。<br>
+      「ECN」分頁可以用料號或型號查全部 ECN（2020 年以後、硬體相關）。型號旁標 <span class="badge b-gry">此型號尚無 SM</span> 不是錯誤，是那個型號的 SM 還沒放進系統；之後放進來重跑就會自動比對。
+      ECN 資料範圍與限制見 docs/08（2020 年以前、韌體、軟體、包材、說明書、標籤類的 ECN 不在裡面）。
       <h3>電子 BoM</h3>
       逐份 SM 判斷：有讀到就列出；沒有就標 <span class="badge b-warn">此 SM 未找到電子 BoM</span>（在「產品」分頁和選了產品時的上方提示）。
       <h3>匯出 Excel</h3>
@@ -585,6 +704,7 @@
     $('viewParts').style.display = t === 'parts' ? '' : 'none';
     $('viewProds').style.display = t === 'prods' ? '' : 'none';
     $('viewConfs').style.display = t === 'confs' ? '' : 'none';
+    $('viewEcn').style.display = t === 'ecn' ? '' : 'none';
     $('viewHelp').style.display = t === 'help' ? '' : 'none';
     $('btnXlsx').disabled = t === 'help';
   }
@@ -603,13 +723,21 @@
 
   function bindEvents() {
     ['fCm', 'fBrand'].forEach(id => $(id).onchange = () => { cascade(); refresh(); });
-    ['fProj', 'fCat', 'fScope', 'fOrder', 'fKey', 'fConf', 'fShared', 'fHasSm', 'fConfType'].forEach(id => $(id).onchange = refresh);
+    ['fProj', 'fCat', 'fScope', 'fOrder', 'fKey', 'fConf', 'fEcn', 'fGap', 'fShared', 'fHasSm', 'fConfType', 'fEcnLinked'].forEach(id => $(id).onchange = refresh);
+    // 交期差距門檻：上次填的值記在瀏覽器裡
+    try { const g = localStorage.getItem('pl-gap-weeks'); if (g) $('fGapWeeks').value = g; } catch (e) { /* 存不了就用預設 */ }
+    $('fGapWeeks').onchange = () => {
+      if (!(parseFloat($('fGapWeeks').value) > 0)) $('fGapWeeks').value = GAP_DEFAULT;
+      try { localStorage.setItem('pl-gap-weeks', $('fGapWeeks').value); } catch (e) { /* 略過 */ }
+      refresh();
+    };
     let timer;
     $('fKw').oninput = () => { clearTimeout(timer); timer = setTimeout(refresh, 250); };
+    $('fEcnKw').oninput = () => { clearTimeout(timer); timer = setTimeout(() => { filterEcn(); $('nEcn').textContent = curEcn.length.toLocaleString(); renderEcn(); }, 250); };
     $('btnReset').onclick = () => {
-      ['fCm', 'fBrand', 'fProj', 'fCat', 'fScope', 'fKw', 'fConfType'].forEach(id => $(id).value = '');
+      ['fCm', 'fBrand', 'fProj', 'fCat', 'fScope', 'fKw', 'fConfType', 'fEcnKw'].forEach(id => $(id).value = '');
       $('fOrder').checked = true;
-      ['fKey', 'fConf', 'fShared', 'fHasSm'].forEach(id => $(id).checked = false);
+      ['fKey', 'fConf', 'fEcn', 'fGap', 'fShared', 'fHasSm', 'fEcnLinked'].forEach(id => $(id).checked = false);
       sortKey = 'demand'; sortDir = -1;
       cascade(); refresh();
     };

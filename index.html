@@ -29,7 +29,7 @@
 <header>
   <div>
     <h1>Parts Lookup – 零件查詢</h1>
-    <div class="sub">台北 MM · 來源：Service Manual ＋ L1 報價單 ＋ CM LLT 表 ＋ Order List · 原型 v0.1</div>
+    <div class="sub">台北 MM · 來源：Service Manual ＋ L1 報價單 ＋ CM LLT 表 ＋ Order List ＋ ECN · 原型 v0.1</div>
   </div>
   <div class="status">
     <button class="themebtn" id="btnTheme" title="切換深色／淺色"></button>
@@ -78,6 +78,9 @@
       <input type="checkbox" id="fOrder" checked> 只看有未出貨訂單的產品（Order List 篩選）</label>
     <label class="chk"><input type="checkbox" id="fKey"> 只看關鍵料（IC／電晶體／MOSFET／二極體）</label>
     <label class="chk"><input type="checkbox" id="fConf"> 只看有 ⚠ 衝突</label>
+    <label class="chk" title="ECN 改過、而且改在這個產品上的料（SM 可能還沒更新）"><input type="checkbox" id="fEcn"> 只看 ECN 改過的料</label>
+    <label class="chk" title="網路交期（DigiKey 原廠標準交期）和 CM LLT 表差這麼多週以上，就在 LLT 交期旁標「差 N 週」。預設 4 週，同 BoM Health Check">
+      <input type="checkbox" id="fGap"> 只看交期差距 ≥ <input type="number" id="fGapWeeks" value="4" min="1" step="1" class="gapinput"> 週</label>
     <label class="chk"><input type="checkbox" id="fShared"> 只看跨產品共用料（≥ 2 個產品）</label>
     <span style="flex:1"></span>
     <button class="sec" id="btnReset">清除條件</button>
@@ -91,6 +94,7 @@
   <div class="tab on" data-t="parts">零件 Parts<span class="n" id="nParts"></span></div>
   <div class="tab" data-t="prods">產品 Products<span class="n" id="nProds"></span></div>
   <div class="tab" data-t="confs">⚠ 衝突 Conflicts<span class="n" id="nConfs"></span></div>
+  <div class="tab" data-t="ecn">ECN<span class="n" id="nEcn"></span></div>
   <div class="tab" data-t="help">說明</div>
 </div>
 
@@ -114,6 +118,16 @@
     <span class="small">衝突＝兩份文件寫的不一樣。系統只列出差異和來源，不判斷哪邊對。點一列 → 看該料號細節</span>
   </div>
   <div class="tblwrap"><table><thead id="thConfs"></thead><tbody id="tbConfs" class="click"></tbody></table></div>
+</div>
+
+<div id="viewEcn" style="display:none">
+  <div class="toolbar">
+    <input type="text" id="fEcnKw" placeholder="料號、ECN 編號、型號或描述（空白分隔＝同時符合）" style="width:340px">
+    <label class="chk"><input type="checkbox" id="fEcnLinked"> 只看對到系統裡的料</label>
+    <span class="small">一列＝ECN 裡的一筆料號變更。上方選了「產品」時只列那個型號的 ECN。點一列 → 看整份 ECN 的 WAS/IS</span>
+    <span class="small" id="ecnNote"></span>
+  </div>
+  <div class="tblwrap"><table><thead id="thEcn"></thead><tbody id="tbEcn" class="click"></tbody></table></div>
 </div>
 
 <div id="viewHelp" style="display:none" class="tblwrap"><div class="legend" style="padding:16px 20px" id="helpBody"></div></div>
