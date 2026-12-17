@@ -424,12 +424,26 @@
   // =====================================================================
   // ECN（步驟 8）：SM 料旁的標記、ECN 分頁
   // =====================================================================
+  // ECN 標記（2026-12-17 斷貨風險方向）：主標記看「ECN 有沒有換掉這顆關鍵料」；SM 沒跟上只當灰色備註
   function ecnBadge(p) {
     if (!p._ecns.length) return '';
-    if (p.ecn_missing && p.ecn_missing.length) return ` <span class="badge b-bad" title="ECN 新增／改為的料，在這個產品的 SM 裡找不到：${esc(p.ecn_missing.join('、'))}。SM 可能還沒更新">⚠ SM 缺 ECN 新料 ×${p.ecn_missing.length}</span>`;
-    if (p.ecn_rev) return ` <span class="badge b-bad" title="${esc(p.ecn_rev)}。SM 上這塊板的版本比 ECN 舊，SM 可能還沒更新">⚠ SM 版本較舊（${esc(p.ecn_rev.replace(/^版本：/, '').replace(/（.*$/, ''))}）</span>`;
+    const notes = [];
+    if (p.ecn_missing && p.ecn_missing.length) notes.push(` <span class="badge b-gry" title="ECN 新換上的料，在這個產品的 SM 裡找不到：${esc(p.ecn_missing.join('、'))}。只是備註：SM 沒跟上，不影響斷貨風險判斷">備註：SM 未含 ECN 新料 ×${p.ecn_missing.length}</span>`);
+    if (p.ecn_rev) notes.push(` <span class="badge b-gry" title="${esc(p.ecn_rev)}。只是備註：SM 版本比 ECN 舊">備註：SM 版本較舊（${esc(p.ecn_rev.replace(/^版本：/, '').replace(/（.*$/, ''))}）</span>`);
+    if (p.ecn_superseded && p.ecn_superseded.length) return ` <span class="badge b-gry" title="ECN 已把這顆料換掉（${esc(p.ecn_superseded.join('、'))}）。CM 實際在買的是新料；這顆料停產不一定有影響">已被 ECN 取代（${esc(p.ecn_superseded[0].replace(/（.*$/, ''))}）</span>` + notes.join('');
     const first = ECNC[p.ecn_ids[0]] || {};
-    return ` <span class="badge b-warn" title="ECN 改過這顆料（SM 可能還沒更新）。點開看 WAS/IS">⚠ ECN 已變更（${esc(first.ecn)}${first.date ? ', ' + esc(first.date) : ''}）${p._ecns.length > 1 ? ' 等 ' + p._ecns.length + ' 份' : ''}</span>`;
+    // 主標記只給「ECN 真的換到這顆料」的情況；只是 SM 沒跟上（掛在板子上的備註）就不給主標記
+    const real = p.ecn_ids.some(id => { const l = ((ECNC[id] || {}).links || []).find(x => x.part_id === p.id && x.same_project); return l && !/^(SM 找不到|版本)/.test(l.match); });
+    const main = !real ? '' :
+      ` <span class="badge b-warn" title="ECN 換過這顆關鍵料（或加了替代料）。點開看 WAS/IS">⚠ ECN 已變更（${esc(first.ecn)}${first.date ? ', ' + esc(first.date) : ''}）${p._ecns.length > 1 ? ' 等 ' + p._ecns.length + ' 份' : ''}</span>`;
+    return main + notes.join('');
+  }
+  const LIFE_CLS = s => ({ 'Active': 'b-ok', 'NRND': 'b-bad', 'Last Time Buy': 'b-bad', 'EOL': 'b-bad', '需確認': 'b-warn', '查無資料': 'b-warn' }[s] || 'b-gry');
+  function newPartLife(c) {
+    const w = c.new_part_life;
+    if (!w) return '';
+    if (!w.status) return '<span class="badge b-gry" title="ECN 新換上的料還沒上網查">未查詢</span>';
+    return `<span class="badge ${LIFE_CLS(w.status)}" title="${esc(w.note || '')}${w.checked_at ? '（查詢日 ' + esc(w.checked_at) + '）' : ''}">${esc(w.status)}${w.weeks ? ' · ' + esc(w.weeks) + ' 週' : ''}</span>`;
   }
   const ECN_SEC = { WAS: '原本 WAS', IS: '改為 IS', IS_OR: '改為 IS（或）', DELETE: '刪除 DELETE', REMOVE: '刪除 REMOVE', ADD: '新增 ADD', ADD_OR: '新增（或）', CHANGE: '變更' };
   const secText = s => ECN_SEC[s] || (s ? s.replace('_OR', '（或）') : '（未標）');
@@ -438,6 +452,7 @@
     return c.products.map(x => `<span class="mono">${esc(x.code)}</span>${x.has_sm ? '' : ' <span class="badge b-gry" title="不是錯誤：這個型號的 SM 還沒放進系統，放進來後重跑就會自動比對">此型號尚無 SM</span>'}`).join('、') || '<span class="small">（ECN 沒寫型號代碼）</span>';
   }
   function linkCell(c) {
+    if (c.key_part === false) return `<span class="badge b-gry" title="只有關鍵料（IC、MOSFET、晶振、模組等）的換料會去對 SM、掛 ⚠">只列不比對 · ${esc(c.kind || '非關鍵料')}</span>`;
     if (!c.links.length) return '<span class="small">沒對到</span>';
     const same = c.links.filter(l => l.same_project), other = c.links.length - same.length;
     return (same.length ? `<span class="badge b-warn">同產品 ${same.length}</span> ` : '') +
@@ -455,13 +470,13 @@
   }
   const ECN_MAX = 500;
   function renderEcn() {
-    const cols = ['ECN', '日期', '影響型號', '類型', '數量', '料號', '描述', '對到系統裡的料', '變更原因', '來源 PDF'];
+    const cols = ['ECN', '日期', '影響型號', '類型', '數量', '料號', '描述', '新料 EOL／交期', '對到系統裡的料', '變更原因', '來源 PDF'];
     $('thEcn').innerHTML = '<tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr>';
     const rows = curEcn.slice(0, ECN_MAX);
     $('tbEcn').innerHTML = rows.length ? rows.map((c, i) => `<tr data-i="${i}">
       <td class="mono"><b>${esc(c.ecn)}</b></td><td style="white-space:nowrap">${esc(c.date)}</td><td>${prodTags(c)}</td>
       <td><span class="badge ${secCls(c.section)}">${esc(secText(c.section))}</span></td><td class="num">${esc(c.qty)}</td>
-      <td class="mono">${esc(c.pn)}</td><td class="small">${esc(c.desc)}</td>
+      <td class="mono">${esc(c.pn)}</td><td class="small">${esc(c.desc)}</td><td>${newPartLife(c)}</td>
       <td>${linkCell(c)}</td><td class="small">${esc((c.reason || '').slice(0, 120))}</td><td class="small">${esc(c.file)}</td></tr>`).join('')
       : `<tr><td colspan="${cols.length}" class="empty">沒有符合條件的 ECN 變更${D.ecn.length ? '' : '（這份資料檔沒有 ECN 資料）'}</td></tr>`;
     $('ecnNote').textContent = curEcn.length > ECN_MAX ? `共 ${curEcn.length} 筆，畫面只顯示前 ${ECN_MAX} 筆；請加關鍵字縮小範圍，或匯出 Excel 看全部。` : '';
@@ -474,7 +489,7 @@
       <div class="small" style="margin-bottom:4px">影響型號：${c0.products ? prodTags(c0) : ''}</div>
       <table><thead><tr><th>類型</th><th>數量</th><th>料號</th><th>描述</th></tr></thead><tbody>
       ${rows.map(c => `<tr class="${highlight.has(c.id) ? 'hl' : ''}"><td><span class="badge ${secCls(c.section)}">${esc(secText(c.section))}</span></td><td>${esc(c.qty)}</td>
-        <td class="mono">${esc(c.pn)}</td><td class="small">${esc(c.desc)}</td></tr>`).join('')}</tbody></table>
+        <td class="mono">${esc(c.pn)}</td><td class="small">${esc(c.desc)} ${newPartLife(c)}</td></tr>`).join('')}</tbody></table>
       ${c0.reason ? `<div class="hint">變更原因：${esc(c0.reason)}</div>` : ''}
       <div class="hint">SM 的資料沒有被改動。請對照 SM 日期（${'${sm}'}）判斷 SM 是否已更新；用詞像「替代料」不一定只是加料，請看 WAS/IS 全文。</div></div>`;
   }
@@ -622,8 +637,8 @@
           p.sm_source_code !== p.code ? p.sm_source_code : '', p.quote_file, p.quote_date, p.l1_count, p.key_part_count, p.ebom_status, p.conflict_count, p.parse_notes]),
       }];
     } else if (currentTab === 'ecn') {
-      sheets = [{ name: 'ECN 變更', columns: ['ECN', '日期', '影響型號', '尚無 SM 的型號', '類型', '數量', '料號', '描述', '同產品對到的料', '其他產品對到的料', '變更原因', '來源 PDF'],
-        rows: curEcn.map(c => [c.ecn, c.date, c.products.map(x => x.code).join(' '), c.products.filter(x => !x.has_sm).map(x => x.code).join(' '), secText(c.section), c.qty, c.pn, c.desc,
+      sheets = [{ name: 'ECN 變更', columns: ['ECN', '日期', '影響型號', '尚無 SM 的型號', '類型', '數量', '料號', '描述', '料件類別', '同產品對到的料', '其他產品對到的料', '變更原因', '來源 PDF'],
+        rows: curEcn.map(c => [c.ecn, c.date, c.products.map(x => x.code).join(' '), c.products.filter(x => !x.has_sm).map(x => x.code).join(' '), secText(c.section), c.qty, c.pn, c.desc, c.kind || '',
           c.links.filter(l => l.same_project).map(l => l.project + ':' + l.part_id).join(' '), c.links.filter(l => !l.same_project).map(l => l.project + ':' + l.part_id).join(' '), c.reason, c.file]) }];
     } else if (currentTab === 'confs') {
       sheets = [{ name: '衝突', columns: CONF_COLS, rows: curConfs.map(confRow) }];
@@ -682,9 +697,9 @@
       <h3>⚠ ECN 已變更</h3>
       ECN（工程變更通知）改過、而且就是改在這個產品上的料，會標 <span class="badge b-warn">⚠ ECN 已變更（ECN 編號, 日期）</span>。點開看同一份 ECN 的完整 WAS/IS（原本／改為、刪除／新增），被對到的那列會反白。
       <b>SM 的資料不會被改</b>：請對照 SM 日期自己判斷 SM 是否已更新。「替代料」等用詞不一定只是加料，請看全文。<br>
-      <span class="badge b-bad">⚠ SM 版本較舊</span>＝ECN 已把某塊 PCB 改成新版（例 RevH），但 SM 裡同一塊板還寫舊版（例 RevG）。只有 SM 描述裡有寫 Rev 的才比得到。
-      <span class="badge b-bad">⚠ SM 缺 ECN 新料</span>＝ECN 新增／改為的料，在該產品 SM 裡找不到（掛在 ECN 提到的那塊板上；完整清單見 staging/ecn_missing.csv）。
-      機構／製程類 ECN、只改數值沒寫料號的列不收錄。<br>
+      <span class="badge b-gry">備註：SM 版本較舊</span>＝ECN 已把某塊 PCB 改成新版（例 RevH），但 SM 裡同一塊板還寫舊版（例 RevG）。只有 SM 描述裡有寫 Rev 的才比得到。
+      <span class="badge b-gry">備註：SM 未含 ECN 新料</span>＝ECN 新增／改為的料，在該產品 SM 裡找不到（掛在 ECN 提到的那塊板上；完整清單見 staging/ecn_missing.csv）。
+      機構／製程類 ECN、只改數值沒寫料號的列不收錄。<b>2026-12-17 起只看關鍵料的換料</b>（IC、MOSFET、晶振、模組、二極體等；被動元件不列）。ECN 新換上的料直接查 EOL／交期（ECN 分頁「新料 EOL／交期」欄）；被 ECN 刪掉的舊料標 <span class="badge b-gry">已被 ECN 取代</span>。SM 沒跟上只當灰色備註。<br>
       「ECN」分頁可以用料號或型號查全部 ECN（2020 年以後、硬體相關）。型號旁標 <span class="badge b-gry">此型號尚無 SM</span> 不是錯誤，是那個型號的 SM 還沒放進系統；之後放進來重跑就會自動比對。
       ECN 資料範圍與限制見 docs/08（2020 年以前、韌體、軟體、包材、說明書、標籤類的 ECN 不在裡面）。
       <h3>電子 BoM</h3>
