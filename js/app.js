@@ -100,13 +100,19 @@
     return { text: '未查詢', cls: 'b-gry', tip: 'Not Verified：還沒輪到上網查（依未出貨需求排序，分批查）。未查詢 ≠ 沒有風險', rank: 1 };
   }
 
+  // 網頁版本：每次推新的網頁殼到 GitHub 就加一號，並在下面記一行（Hao 2026-12-17：要知道自己在看哪一版）
+  //   v0.1 2026-12-10 第一版原型
+  //   v0.2 2026-12-16 GitHub 殼＋選資料檔、ECN 分頁
+  //   v0.3 2026-12-17 ECN 新料 EOL 欄、機構／非關鍵料「只列不比對」、顯示網頁版本
+  const APP_VERSION = 'v0.3', APP_DATE = '2026-12-17';
   function buildStatus() {
+    if ($('appVer')) $('appVer').textContent = `網頁 ${APP_VERSION}（${APP_DATE}）`;
     const m = D.meta || {};
     const src = PartsDataSource.info() || {};
     const day = iso => (iso || '').replace('T', ' ').slice(0, 16);
     $('dataStatus').innerHTML =
       `資料狀態：<span class="badge b-warn">${esc(m.data_status || '未知')}</span><br>` +
-      `資料檔：<b>${esc(src.fileName || '')}</b>` +
+      `網頁 <b>${APP_VERSION}</b>（${APP_DATE}）· 資料檔：<b>${esc(src.fileName || '')}</b>` +
       (m.packed_at ? `（打包於 ${esc(day(m.packed_at))}）` : '') + '<br>' +
       (src.kind === 'picked' ? `<span style="opacity:.75">${src.saved === false
         ? '這個瀏覽器存不了資料（可能是無痕模式），下次要再選一次'
