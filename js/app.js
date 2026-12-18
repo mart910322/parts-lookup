@@ -105,7 +105,7 @@
   //   v0.2 2026-12-16 GitHub 殼＋選資料檔、ECN 分頁
   //   v0.3 2026-12-17 ECN 新料 EOL 欄、機構／非關鍵料「只列不比對」、顯示網頁版本
   //   v0.4 2026-12-17 網頁圖示（懂製程）
-  const APP_VERSION = 'v0.4', APP_DATE = '2026-12-17';
+  const APP_VERSION = 'v0.5', APP_DATE = '2026-12-18';
   function buildStatus() {
     if ($('appVer')) $('appVer').textContent = `網頁 ${APP_VERSION}（${APP_DATE}）`;
     const m = D.meta || {};
@@ -382,7 +382,7 @@
         <td class="num">${priceTxt}</td>
         <td>${lltText(p.llt)}${(g => g ? ` <span class="badge b-warn" title="${esc(g.text)}">差 ${Math.abs(g.diff)} 週</span>` : '')(gapOf(p))}</td>
         <td><span class="badge ${p._life.cls}" title="${esc(p._life.tip)}">${esc(p._life.text)}</span></td>
-        <td>${p.conflict_ids.length ? `<span class="badge b-bad conf" title="點開看細節">⚠ 衝突${p.conflict_ids.length > 1 ? ' ×' + p.conflict_ids.length : ''}</span>` : ''}${ecnBadge(p)}</td>
+        <td>${p.conflict_ids.length ? `<span class="badge b-bad conf" title="點開看細節">⚠ 衝突${p.conflict_ids.length > 1 ? ' ×' + p.conflict_ids.length : ''}</span>` : ''}${lltMpnBadge(p)}${ecnBadge(p)}</td>
       </tr>`;
     }).join('') : `<tr><td colspan="${PART_COLS.length}" class="empty">沒有符合條件的料${$('fOrder').checked ? '。（目前只看有未出貨訂單的產品，可以取消勾選「Order List 篩選」再找一次）' : ''}</td></tr>`;
     $('pager').innerHTML = `共 ${n.toLocaleString()} 筆 · 第 ${page}/${pages} 頁 <button class="sec" id="pv">‹ 上一頁</button><button class="sec" id="nx">下一頁 ›</button>`;
@@ -432,6 +432,12 @@
   // ECN（步驟 8）：SM 料旁的標記、ECN 分頁
   // =====================================================================
   // ECN 標記（2026-12-17 斷貨風險方向）：主標記看「ECN 有沒有換掉這顆關鍵料」；SM 沒跟上只當灰色備註
+  // SM vs LLT 的 MPN 寫法不同（Hao 2026-12-18）：LLT 描述多為 CM 料號簡寫，不是指定 MPN → 以 SM 為準，只當灰色備註
+  function lltMpnBadge(p) {
+    const n = p.llt_mpn_note;
+    if (!n) return '';
+    return ` <span class="badge b-gry" title="SM：${esc(n.sm)}（${esc(n.sm_file)}）&#10;LLT：${esc(n.llt)}（${esc(n.llt_file)}）&#10;LLT 是 CM 每月溝通用的表，描述多半只是 CM 料號的簡寫，沒有指定 MPN。以 SM 為準，只是備註">備註：LLT 寫法不同</span>`;
+  }
   function ecnBadge(p) {
     if (!p._ecns.length) return '';
     const notes = [];
@@ -556,7 +562,7 @@
       ['品名', esc(p.name)],
       ['描述', esc(p.description)],
       ['料別', esc(p.category) + (p.is_key ? ' <span class="badge b-info">關鍵料</span>' : '')],
-      ['MPN', p.mpn ? `<span class="mono">${esc(p.mpn)}</span> <span class="badge ${confBadge(p.mpn_confidence)}">信心：${esc(p.mpn_confidence)}</span>${p.mpn_note ? ` <span class="small">${esc(p.mpn_note)}</span>` : ''}` : (p.is_key ? '<span class="badge b-bad">拆不出 MPN</span>' : '–')],
+      ['MPN', p.mpn ? `<span class="mono">${esc(p.mpn)}</span> <span class="badge ${confBadge(p.mpn_confidence)}">信心：${esc(p.mpn_confidence)}</span>${p.mpn_note ? ` <span class="small">${esc(p.mpn_note)}</span>` : ''}${p.llt_mpn_note ? `<div class="small"><span class="badge b-gry">備註</span> LLT 表寫「${esc(p.llt_mpn_note.llt)}」（${esc(p.llt_mpn_note.llt_file)}）。LLT 描述多為 CM 料號簡寫，以 SM 為準</div>` : ''}` : (p.is_key ? '<span class="badge b-bad">拆不出 MPN</span>' : '–')],
       ['製造商', esc(p.manufacturer) || '–'],
       ['LLT 交期（CM 回報）', p.llt ? lltText(p.llt) + ` <span class="small">${esc(p.llt.source)}</span>` : '–'],
       ['EOL／NRND（網路查詢）', `<span class="badge ${life.cls}">${esc(life.text)}</span> <span class="small">${esc(life.tip)}</span>` +
