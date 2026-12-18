@@ -432,11 +432,11 @@
   // ECN（步驟 8）：SM 料旁的標記、ECN 分頁
   // =====================================================================
   // ECN 標記（2026-12-17 斷貨風險方向）：主標記看「ECN 有沒有換掉這顆關鍵料」；SM 沒跟上只當灰色備註
-  // SM vs LLT 的 MPN 寫法不同（Hao 2026-12-18）：LLT 描述多為 CM 料號簡寫，不是指定 MPN → 以 SM 為準，只當灰色備註
+  // SM vs LLT 的 MPN 不同，但已人工確認只是寫法不同（config/mpn_confirmed.csv，Hao 逐顆確認）→ 灰色備註。沒確認的仍是紅色衝突
   function lltMpnBadge(p) {
     const n = p.llt_mpn_note;
     if (!n) return '';
-    return ` <span class="badge b-gry" title="SM：${esc(n.sm)}（${esc(n.sm_file)}）&#10;LLT：${esc(n.llt)}（${esc(n.llt_file)}）&#10;LLT 是 CM 每月溝通用的表，描述多半只是 CM 料號的簡寫，沒有指定 MPN。以 SM 為準，只是備註">備註：LLT 寫法不同</span>`;
+    return ` <span class="badge b-gry" title="已人工確認${n.by ? '（' + esc(n.by) + '）' : ''}：MPN = ${esc(n.confirmed)}&#10;SM：${esc(n.sm)}（${esc(n.sm_file)}）&#10;LLT：${esc(n.llt)}（${esc(n.llt_file)}）">已確認：只是寫法不同</span>`;
   }
   function ecnBadge(p) {
     if (!p._ecns.length) return '';
@@ -562,7 +562,7 @@
       ['品名', esc(p.name)],
       ['描述', esc(p.description)],
       ['料別', esc(p.category) + (p.is_key ? ' <span class="badge b-info">關鍵料</span>' : '')],
-      ['MPN', p.mpn ? `<span class="mono">${esc(p.mpn)}</span> <span class="badge ${confBadge(p.mpn_confidence)}">信心：${esc(p.mpn_confidence)}</span>${p.mpn_note ? ` <span class="small">${esc(p.mpn_note)}</span>` : ''}${p.llt_mpn_note ? `<div class="small"><span class="badge b-gry">備註</span> LLT 表寫「${esc(p.llt_mpn_note.llt)}」（${esc(p.llt_mpn_note.llt_file)}）。LLT 描述多為 CM 料號簡寫，以 SM 為準</div>` : ''}` : (p.is_key ? '<span class="badge b-bad">拆不出 MPN</span>' : '–')],
+      ['MPN', p.mpn ? `<span class="mono">${esc(p.mpn)}</span> <span class="badge ${confBadge(p.mpn_confidence)}">信心：${esc(p.mpn_confidence)}</span>${p.mpn_note ? ` <span class="small">${esc(p.mpn_note)}</span>` : ''}${p.llt_mpn_note ? `<div class="small"><span class="badge b-gry">已確認：只是寫法不同</span> SM 寫「${esc(p.llt_mpn_note.sm)}」、LLT 寫「${esc(p.llt_mpn_note.llt)}」（${esc(p.llt_mpn_note.llt_file)}）${p.llt_mpn_note.by ? '，確認：' + esc(p.llt_mpn_note.by) : ''}</div>` : ''}` : (p.is_key ? '<span class="badge b-bad">拆不出 MPN</span>' : '–')],
       ['製造商', esc(p.manufacturer) || '–'],
       ['LLT 交期（CM 回報）', p.llt ? lltText(p.llt) + ` <span class="small">${esc(p.llt.source)}</span>` : '–'],
       ['EOL／NRND（網路查詢）', `<span class="badge ${life.cls}">${esc(life.text)}</span> <span class="small">${esc(life.tip)}</span>` +
