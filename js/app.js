@@ -105,7 +105,7 @@
   //   v0.2 2026-12-16 GitHub 殼＋選資料檔、ECN 分頁
   //   v0.3 2026-12-17 ECN 新料 EOL 欄、機構／非關鍵料「只列不比對」、顯示網頁版本
   //   v0.4 2026-12-17 網頁圖示（懂製程）
-  const APP_VERSION = 'v0.5', APP_DATE = '2026-12-18';
+  const APP_VERSION = 'v0.6', APP_DATE = '2026-12-18';
   function buildStatus() {
     if ($('appVer')) $('appVer').textContent = `網頁 ${APP_VERSION}（${APP_DATE}）`;
     const m = D.meta || {};
@@ -392,11 +392,49 @@
   }
 
   // =====================================================================
+  // 產品／衝突／ECN 分頁：點欄位標題排序（和零件分頁一樣；2026-12-18 Hao 要求）
+  // 沒點過就用原本的預設順序；點一次排、再點一次反過來；空白一律排最後
+  // =====================================================================
+  const TSORT = { prods: { i: -1, dir: 1 }, confs: { i: -1, dir: 1 }, ecn: { i: -1, dir: 1 } };
+  const plain = h => String(h == null ? '' : h).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const numOrStr = v => { if (typeof v === 'number') return v; const t = plain(v); const n = Number(t.replace(/,/g, '')); return t !== '' && !isNaN(n) ? n : t; };
+  function tableSort(arr, getters, st) {
+    if (st.i < 0 || !getters[st.i]) return;
+    const g = getters[st.i];
+    const vals = new Map(arr.map(r => [r, numOrStr(g(r))]));
+    arr.sort((a, b) => {
+      const x = vals.get(a), y = vals.get(b);
+      if (x === y) return 0;
+      if (x === '') return 1;
+      if (y === '') return -1;
+      return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * st.dir;
+    });
+  }
+  function sortHead(theadId, cols, getters, st, arr, rerender) {
+    $(theadId).innerHTML = '<tr>' + cols.map((c, i) =>
+      `<th class="sortable" data-i="${i}" title="點一下排序，再點一下反過來">${c}${st.i === i ? (st.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr>';
+    document.querySelectorAll('#' + theadId + ' th').forEach(th => th.onclick = () => {
+      const i = +th.dataset.i;
+      if (st.i === i) st.dir = -st.dir;
+      else { st.i = i; const first = arr().map(r => numOrStr(getters[i](r))).find(v => v !== ''); st.dir = typeof first === 'number' ? -1 : 1; }
+      rerender();
+    });
+  }
+  const PROD_GET = [p => p.code, p => p.name, p => p.brand, p => p.cm, p => p.manual_status, p => p.unshipped_qty || '', p => p.po_count_12m || '',
+    p => p.last_po_date, p => p.sm_file, p => p.sm_date, p => p.quote_file, p => p.l1_count, p => p.key_part_count, p => p.ebom_status,
+    p => p.conflict_count || '', p => p.parse_notes];
+  const CONF_GET = [c => c.conflict_id, c => c.project_code, c => c.cm, c => c.conflict_type, c => c.item, c => c.value_a,
+    c => c.source_a, c => c.value_b, c => c.source_b, c => c.hint];
+  const ECN_GET = [c => c.ecn, c => c.date, c => c.products.map(x => x.code).join(' '), c => secText(c.section), c => c.qty, c => c.pn,
+    c => c.desc, c => newPartLife(c), c => linkCell(c), c => c.reason, c => c.file];
+
+  // =====================================================================
   // 產品表格
   // =====================================================================
   function renderProducts() {
     const cols = ['Project', '產品名', '品牌', 'CM', '狀態', '未出貨台數', '近 12 月 PO', '最近 PO', 'Service Manual', 'SM 日期', 'L1 報價單', 'L1 料數', '關鍵料', '電子 BoM', '⚠ 衝突', '備註'];
-    $('thProds').innerHTML = '<tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr>';
+    tableSort(curProds, PROD_GET, TSORT.prods);
+    sortHead('thProds', cols, PROD_GET, TSORT.prods, () => curProds, renderProducts);
     $('tbProds').innerHTML = curProds.length ? curProds.map(p => `<tr data-p="${esc(p.code)}" class="${p.has_unshipped ? '' : 'dim'}">
       <td class="mono"><b>${esc(p.code)}</b></td><td>${esc(p.name)}</td><td>${esc(p.brand)}</td>
       <td>${esc(p.cm)}${p.cm_status && p.cm_status !== '單一' ? `<div class="small">${esc(p.cm_status)}</div>` : ''}</td>
@@ -484,7 +522,8 @@
   const ECN_MAX = 500;
   function renderEcn() {
     const cols = ['ECN', '日期', '影響型號', '類型', '數量', '料號', '描述', '新料 EOL／交期', '對到系統裡的料', '變更原因', '來源 PDF'];
-    $('thEcn').innerHTML = '<tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr>';
+    tableSort(curEcn, ECN_GET, TSORT.ecn);
+    sortHead('thEcn', cols, ECN_GET, TSORT.ecn, () => curEcn, renderEcn);
     const rows = curEcn.slice(0, ECN_MAX);
     $('tbEcn').innerHTML = rows.length ? rows.map((c, i) => `<tr data-i="${i}">
       <td class="mono"><b>${esc(c.ecn)}</b></td><td style="white-space:nowrap">${esc(c.date)}</td><td>${prodTags(c)}</td>
@@ -526,7 +565,8 @@
   // =====================================================================
   function renderConflicts() {
     const cols = ['ID', 'Project', 'CM', '種類', '料號／項目', '一邊寫的', '來源（日期）', '另一邊寫的', '來源（日期）', '提示（僅供參考）'];
-    $('thConfs').innerHTML = '<tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr>';
+    tableSort(curConfs, CONF_GET, TSORT.confs);
+    sortHead('thConfs', cols, CONF_GET, TSORT.confs, () => curConfs, renderConflicts);
     $('tbConfs').innerHTML = curConfs.length ? curConfs.map((c, i) => `<tr data-i="${i}">
       <td class="mono small">${esc(c.conflict_id)}</td><td class="mono">${esc(c.project_code)}</td><td>${esc(c.cm)}</td>
       <td><span class="badge b-bad">${esc(c.conflict_type)}</span></td><td class="mono">${esc(c.item)}</td>
