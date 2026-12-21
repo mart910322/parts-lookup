@@ -156,14 +156,15 @@
     input.onchange = () => {
       const f = input.files[0];
       if (!f) return;
-      useFile(f).then(() => location.reload()).catch(e => alert(e.message));
+      useFile(f).then(() => location.reload()).catch(e => alert(window.I18N ? I18N.tr(e.message) : e.message));
     };
     input.click();
   }
 
   // 清除：把存在這個瀏覽器裡的資料刪掉（SharePoint 上的檔案不受影響）
   function clear() {
-    if (!confirm('要把存在「這台電腦這個瀏覽器」裡的資料清掉嗎？\n（SharePoint 上的檔案不會受影響，之後再選一次就好）')) return;
+    const q = '要把存在「這台電腦這個瀏覽器」裡的資料清掉嗎？\n（SharePoint 上的檔案不會受影響，之後再選一次就好）';
+    if (!confirm(window.I18N ? I18N.tr(q) : q)) return;
     deleteRecord().then(() => { setPref(null); location.reload(); });
   }
 

@@ -105,7 +105,8 @@
   //   v0.2 2026-12-16 GitHub 殼＋選資料檔、ECN 分頁
   //   v0.3 2026-12-17 ECN 新料 EOL 欄、機構／非關鍵料「只列不比對」、顯示網頁版本
   //   v0.4 2026-12-17 網頁圖示（懂製程）
-  const APP_VERSION = 'v0.6', APP_DATE = '2026-12-18';
+  //   v0.7 2026-12-21 一鍵切中／英文（js/i18n.js）
+  const APP_VERSION = 'v0.7', APP_DATE = '2026-12-21';
   function buildStatus() {
     if ($('appVer')) $('appVer').textContent = `網頁 ${APP_VERSION}（${APP_DATE}）`;
     const m = D.meta || {};

@@ -147,6 +147,10 @@
   }
 
   function download(filename, sheets) {
+    // 英文模式：表名、欄名和程式產生的中文字跟著翻（js/i18n.js）；中文模式原樣
+    const tr = window.I18N ? window.I18N.tr : (s => s);
+    sheets = sheets.map(sh => ({ name: tr(sh.name), columns: sh.columns.map(tr),
+      rows: sh.rows.map(r => r.map(v => typeof v === 'string' ? tr(v) : v)) }));
     const blob = zip(buildFiles(sheets));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
