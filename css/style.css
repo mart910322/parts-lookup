@@ -100,3 +100,9 @@ tr.dim td{color:var(--dim)}
 .ebox tr.hl td{background:var(--warnbg)}
 .ebox .hint{margin-top:6px;color:var(--hinttxt);background:var(--warnbg);padding:5px 8px;border-radius:4px;font-size:12px}
 .gapinput{width:52px;padding:3px 5px;border:1px solid var(--inputline);border-radius:4px;background:var(--input);color:var(--txt);font-size:12.5px}
+/* 拖曳調整欄寬（js/col-resize.js） */
+.colgrip{position:absolute;top:0;right:0;width:8px;border-right:1px solid var(--line);height:100%;cursor:col-resize;z-index:2}
+.colgrip:hover,body.colresizing .colgrip:hover{background:var(--accent);opacity:.5}
+body.colresizing{cursor:col-resize;user-select:none}
+table.colfixed td,table.colfixed th{overflow:hidden;overflow-wrap:anywhere}
+table.colfixed th{text-overflow:ellipsis}
