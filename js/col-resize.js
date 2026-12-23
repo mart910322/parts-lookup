@@ -21,9 +21,10 @@
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } };
   const save = all => { try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { /* 存不了就只有這次有效 */ } };
 
-  // 欄位的代號：有 data-k 就用它（零件表），否則用第幾欄
-  const colKey = (th, i) => th.dataset.k || String(i);
-  const headCells = thead => [...thead.querySelectorAll('tr:first-child > th')];
+  // 欄位的代號：有 data-k 就用它（零件表），否則用原本第幾欄（data-ci，col-order.js 記的；欄位換過順序也認得）
+  const colKey = (th, i) => th.dataset.k || th.dataset.ci || String(i);
+  // 隱藏的欄位（col-order.js 加的 colhide）不算
+  const headCells = thead => [...thead.querySelectorAll('tr:first-child > th')].filter(th => !th.classList.contains('colhide'));
 
   // 把整張表改成固定欄寬，寬度＝存過的值，沒存過的用現在畫面上的寬度
   function freeze(thead, saved) {
@@ -79,7 +80,7 @@
           document.removeEventListener('mouseup', up);
           document.body.classList.remove('colresizing');
           const store = load();
-          store[id] = {};
+          store[id] = store[id] || {};   // 保留隱藏欄位原本的寬度
           headCells(thead).forEach((h, j) => { store[id][colKey(h, j)] = Math.round(parseFloat(h.style.width)); });
           save(store);
           justDragged = true;
@@ -106,6 +107,10 @@
       if (!thead) return;
       attach(thead);
       new MutationObserver(() => attach(thead)).observe(thead, { childList: true });
+      // 欄位換順序或隱藏後，固定欄寬的表要重算總寬度
+      thead.addEventListener('colorder:changed', () => {
+        if (thead.closest('table').classList.contains('colfixed')) freeze(thead, load()[id] || {});
+      });
     });
   }
 
