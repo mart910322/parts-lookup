@@ -405,7 +405,9 @@
     'EOL／NRND 網路查詢 · Running Change 郵件搜尋（按鈕先放著） · SharePoint 原始檔連結 · 正式資料更新狀態（Up to Date／Update Failed／Latest BOM Unverified）。':
       'Running Change email search (button is a placeholder) · SharePoint source file links · official data update status (Up to Date / Update Failed / Latest BOM Unverified).',
     // 第二批（實際畫面掃出來的）
-    '拖曳調整欄寬；雙擊還原這張表的欄寬': 'Drag to resize the column; double-click to reset this table\'s widths',
+    '欄位順序：按住表頭拖曳': 'Column order: drag a header',
+  '↺ 還原欄位順序': '↺ Reset column order',
+  '拖曳調整欄寬；雙擊還原這張表的欄寬': 'Drag to resize the column; double-click to reset this table\'s widths',
     '點一下排序，再點一下反過來': 'Click to sort; click again to reverse',
     '不是錯誤：這個型號的 SM 還沒放進系統，放進來後重跑就會自動比對': 'Not an error: this model\'s SM is not in the system yet; it will be compared automatically once added',
     '只有關鍵料（IC、MOSFET、晶振、模組等）的換料會去對 SM、掛 ⚠': 'Only key-part changes (IC, MOSFET, crystal, module etc.) are matched to the SM and marked ⚠',

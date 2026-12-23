@@ -106,3 +106,12 @@ tr.dim td{color:var(--dim)}
 body.colresizing{cursor:col-resize;user-select:none}
 table.colfixed td,table.colfixed th{overflow:hidden;overflow-wrap:anywhere}
 table.colfixed th{text-overflow:ellipsis}
+
+/* 欄位換順序（js/col-order.js） */
+.colhide{display:none}
+th[draggable=true]{cursor:grab}
+th.coldragging{opacity:.4}
+th.coldrop-before{box-shadow:inset 3px 0 0 var(--accent)}
+th.coldrop-after{box-shadow:inset -3px 0 0 var(--accent)}
+.coltools{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin:0 0 4px}
+.coltools .colreset{padding:3px 10px;font-size:12px}
